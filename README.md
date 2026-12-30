@@ -73,3 +73,48 @@ Notes
 Any changes to docker we need to perform
 docker network connect proxy n8n
 docker restart npm
+
+## SmartLoad AI (MVP)
+
+SmartLoad AI is inside this repo: `modules/`, `app.py`, `tests/`, and the SmartLoad
+workflows in `workflows/`. See `SmartLoad_AI_PRD.md` and `SmartLoad_AI_TRD.md`.
+
+### Local run (Python 3.11+)
+
+```bash
+cp .env.example .env            # set API_KEY, optional GEMINI_API_KEY and Telegram values
+python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/python -m modules.seed_sample
+.venv/bin/streamlit run app.py                     # dashboard at http://localhost:8501
+.venv/bin/uvicorn modules.api:app --port 8000      # API docs at http://localhost:8000/docs
+.venv/bin/python -m pytest                         # tests
+```
+
+The dashboard shows sample student `S001`. Use the sidebar button to reload the sample data.
+
+### API key
+
+Every API route except `/health` needs the header `X-API-Key: <API_KEY>`.
+
+### n8n workflows
+
+Import these files from `workflows/` into n8n:
+
+- `daily-analysis.json`: daily 07:00 run (analysis + plan + digest).
+- `notifications.json`: hourly check for conflict, overload, and 24-hour deadline alerts.
+- `ai-study-planner.json`: manual AI explanation via Gemini, with fallback text.
+- `task-sync.json`: webhook `POST /webhook/smartload-task` to add a task and rebuild the plan.
+- `error-handler.json`: logs workflow failures to `POST /errors`. Set it as the error workflow in n8n settings.
+
+In n8n, set env vars `API_BASE_URL`, `API_KEY`, and `DEFAULT_STUDENT_ID`.
+
+Test report: `documentation/TEST_REPORT.md`. Demo steps: `documentation/DEMO_SCRIPT.md`.
+For n8n in Docker on the same host, set `API_BASE_URL=http://host.docker.internal:8000`,
+or run `docker compose -f docker-compose.yml -f docker-compose.api.yml up -d`
+and set `API_BASE_URL=http://api:8000`.
+
+### Notifications
+
+Set `NOTIFY_CHANNEL=telegram` with `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`, or
+`NOTIFY_CHANNEL=gmail` with `SMTP_USER`, `SMTP_PASSWORD`, and `NOTIFY_EMAIL_TO`.
+The API sends one message per event type per student per day.

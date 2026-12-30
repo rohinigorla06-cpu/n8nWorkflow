@@ -1,0 +1,78 @@
+{
+  "name": "SmartLoad - Error Handler",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "d1a00005-0000-4000-8000-000000000001",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [-120, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Turn the n8n error payload into a short log record.\nconst exec = $input.first().json.execution || $input.first().json;\nconst workflow = exec.workflow?.name || exec.workflowId || 'Unknown workflow';\nconst error = exec.error || {};\nconst message = [\n  error.message || 'Workflow failed',\n  error.node?.name ? 'Node: ' + error.node.name : '',\n  exec.id ? 'Execution: ' + exec.id : '',\n].filter(Boolean).join(' | ');\nreturn [{ json: { workflow, message: message.slice(0, 2000) } }];"
+      },
+      "id": "d1a00005-0000-4000-8000-000000000002",
+      "name": "Prepare Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [100, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_BASE_URL || 'http://host.docker.internal:8000' }}/errors",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ workflow: $json.workflow, message: $json.message }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "d1a00005-0000-4000-8000-000000000003",
+      "name": "Log Error To API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueRegularOutput",
+      "position": [320, 0]
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Prepare Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Error": {
+      "main": [
+        [
+          {
+            "node": "Log Error To API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

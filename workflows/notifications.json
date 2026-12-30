@@ -1,0 +1,120 @@
+{
+  "name": "SmartLoad - Notifications",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "d1a00002-0000-4000-8000-000000000001",
+      "name": "Schedule Hourly",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-120, 0]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.API_BASE_URL || 'http://host.docker.internal:8000' }}/students/{{ $env.DEFAULT_STUDENT_ID || 'S001' }}/workload",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.API_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "d1a00002-0000-4000-8000-000000000002",
+      "name": "Get Workload",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [100, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build the alert list from the latest analysis payload.\nconst payload = $input.first().json.payload || $input.first().json;\nconst alerts = [];\n\nif ((payload.conflicts || []).length > 0) {\n  alerts.push({ kind: 'Conflict' });\n}\n\nconst today = new Date();\ntoday.setHours(0, 0, 0, 0);\nconst soonOverload = (payload.days || []).some((d) => {\n  const diff = (new Date(d.date + 'T00:00:00') - today) / 86400000;\n  return d.overloaded && diff >= 0 && diff <= 3;\n});\nif (soonOverload) {\n  alerts.push({ kind: 'Overload' });\n}\n\nconst dueSoon = (payload.priorities || []).some(\n  (p) => p.factors.days_left >= 0 && p.factors.days_left <= 1,\n);\nif (dueSoon) {\n  alerts.push({ kind: 'Deadline24h' });\n}\n\nreturn alerts.map((a) => ({ json: a }));"
+      },
+      "id": "d1a00002-0000-4000-8000-000000000003",
+      "name": "Build Alerts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [320, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_BASE_URL || 'http://host.docker.internal:8000' }}/students/{{ $env.DEFAULT_STUDENT_ID || 'S001' }}/notify",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ kind: $json.kind }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "d1a00002-0000-4000-8000-000000000004",
+      "name": "Send Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [540, 0]
+    }
+  ],
+  "connections": {
+    "Schedule Hourly": {
+      "main": [
+        [
+          {
+            "node": "Get Workload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Workload": {
+      "main": [
+        [
+          {
+            "node": "Build Alerts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Alerts": {
+      "main": [
+        [
+          {
+            "node": "Send Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

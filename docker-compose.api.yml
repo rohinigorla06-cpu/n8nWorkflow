@@ -1,0 +1,30 @@
+# Optional: adds the SmartLoad AI API service next to n8n.
+# Usage: docker compose -f docker-compose.yml -f docker-compose.api.yml up -d
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    container_name: smartload-api
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      - API_KEY=${API_KEY}
+      - DATABASE_PATH=/data/smartload.db
+      - DEFAULT_STUDENT_ID=${DEFAULT_STUDENT_ID:-S001}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - AI_ENABLED=${AI_ENABLED:-true}
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
+      - TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID:-}
+      - NOTIFY_CHANNEL=${NOTIFY_CHANNEL:-telegram}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      - NOTIFY_EMAIL_TO=${NOTIFY_EMAIL_TO:-}
+    volumes:
+      - ./database:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

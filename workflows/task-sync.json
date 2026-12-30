@@ -1,0 +1,136 @@
+{
+  "name": "SmartLoad - Task Sync",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "smartload-task",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "d1a00004-0000-4000-8000-000000000001",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-120, 0],
+      "webhookId": "smartload-task"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_BASE_URL || 'http://host.docker.internal:8000' }}/tasks",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ student_id: $json.body.student_id || ($env.DEFAULT_STUDENT_ID || 'S001'), title: $json.body.title, subject: $json.body.subject, task_type: $json.body.task_type, deadline: $json.body.deadline, estimated_hours: $json.body.estimated_hours, difficulty: $json.body.difficulty, importance: $json.body.importance }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "d1a00004-0000-4000-8000-000000000002",
+      "name": "Add Task",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [100, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_BASE_URL || 'http://host.docker.internal:8000' }}/students/{{ $env.DEFAULT_STUDENT_ID || 'S001' }}/analyse",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ horizon_days: 14 }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "d1a00004-0000-4000-8000-000000000003",
+      "name": "Run Analysis",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [320, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_BASE_URL || 'http://host.docker.internal:8000' }}/students/{{ $env.DEFAULT_STUDENT_ID || 'S001' }}/study-plan",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ use_ai: false, rebuild: true }) }}",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "id": "d1a00004-0000-4000-8000-000000000004",
+      "name": "Rebuild Plan",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [540, 0]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Add Task",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add Task": {
+      "main": [
+        [
+          {
+            "node": "Run Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Analysis": {
+      "main": [
+        [
+          {
+            "node": "Rebuild Plan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

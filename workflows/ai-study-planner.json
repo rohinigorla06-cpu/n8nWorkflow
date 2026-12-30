@@ -1,0 +1,161 @@
+{
+  "name": "SmartLoad - AI Study Planner",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "d1a00003-0000-4000-8000-000000000001",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [-120, 0]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.API_BASE_URL || 'http://host.docker.internal:8000' }}/students/{{ $env.DEFAULT_STUDENT_ID || 'S001' }}/workload",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.API_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "d1a00003-0000-4000-8000-000000000002",
+      "name": "Get Workload",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [100, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Keep only scoring data. Do not send the student name or email.\nconst payload = $input.first().json.payload || $input.first().json;\nconst compact = {\n  load_level: payload.totals.load_level,\n  pending_hours: payload.totals.pending_hours,\n  capacity_hours: payload.totals.capacity_hours,\n  priorities: (payload.priorities || []).slice(0, 5).map((p) => ({\n    subject: p.subject,\n    days_left: p.factors.days_left,\n    band: p.band,\n    reason: p.reason,\n    remaining_hours: p.remaining_hours,\n  })),\n  overloaded_days: (payload.days || []).filter((d) => d.overloaded).map((d) => d.date),\n  conflict_groups: (payload.conflicts || []).length,\n};\nconst prompt =\n  'You are a study coach. Use only the JSON data below. Do not invent tasks or numbers. ' +\n  'Write a 3-sentence summary and 3 to 5 short study tips. Keep the total under 600 characters. ' +\n  'Return plain text only.\\n\\n' +\n  JSON.stringify(compact, null, 1);\nreturn [{ json: { prompt } }];"
+      },
+      "id": "d1a00003-0000-4000-8000-000000000003",
+      "name": "Build Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [320, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/{{ $env.GEMINI_MODEL || 'gemini-2.0-flash' }}:generateContent?key={{ $env.GEMINI_API_KEY }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contents: [{ parts: [{ text: $json.prompt }] }], generationConfig: { maxOutputTokens: 300, temperature: 0.3 } }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "d1a00003-0000-4000-8000-000000000004",
+      "name": "Ask Gemini",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueRegularOutput",
+      "position": [540, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Take the AI text, trim it, or use a safe fallback.\nconst data = $input.first().json;\nlet text = '';\ntry {\n  text = data.candidates[0].content.parts[0].text || '';\n} catch (e) {\n  text = '';\n}\ntext = text.trim().slice(0, 600);\nif (!text) {\n  text = 'The plan is built from your workload scores. Start with the Critical tasks first.';\n}\nreturn [{ json: { ai_text: text } }];"
+      },
+      "id": "d1a00003-0000-4000-8000-000000000005",
+      "name": "Extract Text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [760, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_BASE_URL || 'http://host.docker.internal:8000' }}/students/{{ $env.DEFAULT_STUDENT_ID || 'S001' }}/study-plan",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ use_ai: true, rebuild: true, ai_text: $json.ai_text }) }}",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "id": "d1a00003-0000-4000-8000-000000000006",
+      "name": "Save Plan With AI Text",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [980, 0]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get Workload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Workload": {
+      "main": [
+        [
+          {
+            "node": "Build Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Prompt": {
+      "main": [
+        [
+          {
+            "node": "Ask Gemini",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask Gemini": {
+      "main": [
+        [
+          {
+            "node": "Extract Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Text": {
+      "main": [
+        [
+          {
+            "node": "Save Plan With AI Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
